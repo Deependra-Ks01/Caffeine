@@ -10,7 +10,9 @@ import com.coffeestore.storage.FileDatabase;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -34,7 +36,7 @@ public class CoffeeStoreService {
         }
 
         if (data.getCustomers().isEmpty()) {
-            addCustomer("Walk-in Customer", "N/A", "walkin@store.local");
+            addCustomer("Default Customer", "9999999999", "default@store.local");
         }
     }
 
@@ -115,31 +117,23 @@ public class CoffeeStoreService {
                 .toList();
     }
 
-    public Customer findOrCreateCustomer(String name, String phone, String email) {
-        validateText(name, "Customer name");
+    public Customer findCustomerByPhone(String phone) {
         validateText(phone, "Phone");
-        validateText(email, "Email");
 
         String normalizedPhone = phone.trim();
         for (Customer existing : data.getCustomers().values()) {
             if (existing.getPhone().equalsIgnoreCase(normalizedPhone)) {
-                existing.setName(name.trim());
-                existing.setEmail(email.trim());
-                save();
                 return existing;
             }
         }
 
-        return addCustomer(name, phone, email);
+        return null;
     }
 
-    public Order customerBuy(String customerName,
-                             String customerPhone,
-                             String customerEmail,
+    public Order customerBuy(int customerId,
                              PaymentMethod paymentMethod,
                              Map<Integer, Integer> productQuantities) {
-        Customer customer = findOrCreateCustomer(customerName, customerPhone, customerEmail);
-        return placeOrder(customer.getId(), paymentMethod, productQuantities);
+        return placeOrder(customerId, paymentMethod, productQuantities);
     }
 
     public Order placeOrder(int customerId, PaymentMethod paymentMethod, Map<Integer, Integer> productQuantities) {
@@ -191,8 +185,27 @@ public class CoffeeStoreService {
                 .flatMap(order -> order.getItems().stream())
                 .mapToInt(OrderItem::getQuantity)
                 .sum();
+        Map<PaymentMethod, Double> revenueByPaymentMethod = new EnumMap<>(PaymentMethod.class);
+        Map<String, Integer> quantitiesByProduct = new LinkedHashMap<>();
 
-        return new SalesReport(totalOrders, totalItems, totalRevenue);
+        for (PaymentMethod method : PaymentMethod.values()) {
+            revenueByPaymentMethod.put(method, 0.0);
+        }
+
+        for (Order order : orders) {
+            revenueByPaymentMethod.merge(order.getPaymentMethod(), order.getTotal(), Double::sum);
+            for (OrderItem item : order.getItems()) {
+                quantitiesByProduct.merge(item.getProductName(), item.getQuantity(), Integer::sum);
+            }
+        }
+
+        List<ProductPerformance> topProducts = quantitiesByProduct.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                .limit(5)
+                .map(entry -> new ProductPerformance(entry.getKey(), entry.getValue()))
+                .toList();
+
+        return new SalesReport(totalOrders, totalItems, totalRevenue, revenueByPaymentMethod, topProducts);
     }
 
     public void resetToDefaultData() {
@@ -239,12 +252,19 @@ public class CoffeeStoreService {
         database.save(data);
     }
 
-    public record SalesReport(int totalOrders, int totalItemsSold, double totalRevenue) {
+    public record SalesReport(int totalOrders,
+                              int totalItemsSold,
+                              double totalRevenue,
+                              Map<PaymentMethod, Double> revenueByPaymentMethod,
+                              List<ProductPerformance> topProducts) {
         public double averageOrderValue() {
             if (totalOrders == 0) {
                 return 0;
             }
             return totalRevenue / totalOrders;
         }
+    }
+
+    public record ProductPerformance(String productName, int quantitySold) {
     }
 }

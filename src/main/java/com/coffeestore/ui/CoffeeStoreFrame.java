@@ -5,6 +5,7 @@ import com.coffeestore.model.Order;
 import com.coffeestore.model.PaymentMethod;
 import com.coffeestore.model.Product;
 import com.coffeestore.service.CoffeeStoreService;
+import com.coffeestore.service.CoffeeStoreService.ProductPerformance;
 import com.coffeestore.service.CoffeeStoreService.SalesReport;
 
 import javax.swing.BorderFactory;
@@ -20,13 +21,17 @@ import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.JPasswordField;
+import javax.swing.JProgressBar;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GridLayout;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,9 +68,9 @@ public class CoffeeStoreFrame extends JFrame {
     private final JTable orderCartTable;
     private final Map<Integer, Integer> cart = new LinkedHashMap<>();
 
-    private final JTextField buyCustomerNameField = new JTextField(14);
-    private final JTextField buyCustomerPhoneField = new JTextField(12);
-    private final JTextField buyCustomerEmailField = new JTextField(16);
+    private final JComboBox<CustomerOption> buyCustomerCombo = new JComboBox<>();
+    private final JLabel buyCustomerPhoneLabel = new JLabel("Phone: -");
+    private final JLabel buyCustomerEmailLabel = new JLabel("Email: -");
     private final JComboBox<ProductOption> buyProductCombo = new JComboBox<>();
     private final JTextField buyQtyField = new JTextField(5);
     private final JComboBox<PaymentMethod> buyPaymentCombo = new JComboBox<>(PaymentMethod.values());
@@ -78,6 +83,14 @@ public class CoffeeStoreFrame extends JFrame {
     private final JLabel totalItemsLabel = new JLabel("0");
     private final JLabel totalRevenueLabel = new JLabel("$0.00");
     private final JLabel avgOrderValueLabel = new JLabel("$0.00");
+    private final JProgressBar ordersProgressBar = createReportBar(new Color(31, 111, 235));
+    private final JProgressBar itemsProgressBar = createReportBar(new Color(12, 148, 92));
+    private final JProgressBar revenueProgressBar = createReportBar(new Color(217, 119, 6));
+    private final DefaultTableModel paymentReportTableModel = createTableModel(new Object[]{"Payment", "Revenue", "Share"});
+    private final JTable paymentReportTable = new JTable(paymentReportTableModel);
+    private final DefaultTableModel topProductsTableModel = createTableModel(new Object[]{"Product", "Qty Sold"});
+    private final JTable topProductsTable = new JTable(topProductsTableModel);
+    private final String ownerPin = System.getenv().getOrDefault("STORE_OWNER_PIN", "1234");
 
     public CoffeeStoreFrame(CoffeeStoreService service) {
         super("Coffee Store UI");
@@ -310,13 +323,13 @@ public class CoffeeStoreFrame extends JFrame {
         JPanel panel = new JPanel(new BorderLayout(8, 8));
         panel.setBorder(BorderFactory.createTitledBorder("Customer Purchase"));
 
+        buyCustomerCombo.addActionListener(e -> updateSelectedBuyCustomer());
+
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        top.add(new JLabel("Name"));
-        top.add(buyCustomerNameField);
-        top.add(new JLabel("Phone"));
-        top.add(buyCustomerPhoneField);
-        top.add(new JLabel("Email"));
-        top.add(buyCustomerEmailField);
+        top.add(new JLabel("Registered Customer"));
+        top.add(buyCustomerCombo);
+        top.add(buyCustomerPhoneLabel);
+        top.add(buyCustomerEmailLabel);
 
         JPanel middle = new JPanel(new FlowLayout(FlowLayout.LEFT));
         middle.add(new JLabel("Product"));
@@ -353,16 +366,17 @@ public class CoffeeStoreFrame extends JFrame {
     }
 
     private JPanel buildReportsTab() {
-        JPanel panel = new JPanel(new BorderLayout());
+        JPanel panel = new JPanel(new BorderLayout(10, 10));
 
-        JPanel metrics = new JPanel();
-        metrics.setLayout(new BoxLayout(metrics, BoxLayout.Y_AXIS));
-        metrics.setBorder(BorderFactory.createTitledBorder("Sales Summary"));
+        JPanel metrics = new JPanel(new GridLayout(2, 2, 10, 10));
+        metrics.add(buildMetricCard("Total Orders", totalOrdersLabel, ordersProgressBar));
+        metrics.add(buildMetricCard("Items Sold", totalItemsLabel, itemsProgressBar));
+        metrics.add(buildMetricCard("Total Revenue", totalRevenueLabel, revenueProgressBar));
+        metrics.add(buildMetricCard("Average Order Value", avgOrderValueLabel, null));
 
-        metrics.add(buildMetricRow("Total Orders", totalOrdersLabel));
-        metrics.add(buildMetricRow("Total Items Sold", totalItemsLabel));
-        metrics.add(buildMetricRow("Total Revenue", totalRevenueLabel));
-        metrics.add(buildMetricRow("Average Order Value", avgOrderValueLabel));
+        JPanel insights = new JPanel(new GridLayout(1, 2, 10, 10));
+        insights.add(wrapInTitledPanel("Revenue by Payment", new JScrollPane(paymentReportTable)));
+        insights.add(wrapInTitledPanel("Top Selling Products", new JScrollPane(topProductsTable)));
 
         JButton refreshBtn = new JButton("Refresh Report");
         refreshBtn.addActionListener(e -> refreshReport());
@@ -373,20 +387,41 @@ public class CoffeeStoreFrame extends JFrame {
         actionPanel.add(resetBtn);
         actionPanel.add(refreshBtn);
 
-        panel.add(metrics, BorderLayout.CENTER);
+        panel.add(metrics, BorderLayout.NORTH);
+        panel.add(insights, BorderLayout.CENTER);
         panel.add(actionPanel, BorderLayout.SOUTH);
         return panel;
     }
 
-    private JPanel buildMetricRow(String title, JLabel valueLabel) {
-        JPanel row = new JPanel(new BorderLayout());
-        row.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+    private JPanel buildMetricCard(String title, JLabel valueLabel, JProgressBar progressBar) {
+        JPanel card = new JPanel(new BorderLayout(0, 8));
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createTitledBorder(title),
+                BorderFactory.createEmptyBorder(8, 10, 8, 10)
+        ));
 
-        JLabel label = new JLabel(title);
-        valueLabel.setHorizontalAlignment(SwingConstants.RIGHT);
-        row.add(label, BorderLayout.WEST);
-        row.add(valueLabel, BorderLayout.EAST);
-        return row;
+        valueLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        valueLabel.setFont(valueLabel.getFont().deriveFont(22f));
+        card.add(valueLabel, BorderLayout.CENTER);
+        if (progressBar != null) {
+            card.add(progressBar, BorderLayout.SOUTH);
+        }
+        return card;
+    }
+
+    private JPanel wrapInTitledPanel(String title, JScrollPane content) {
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setBorder(BorderFactory.createTitledBorder(title));
+        panel.add(content, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private JProgressBar createReportBar(Color color) {
+        JProgressBar bar = new JProgressBar(0, 100);
+        bar.setStringPainted(true);
+        bar.setForeground(color);
+        bar.setValue(0);
+        return bar;
     }
 
     private void refreshAll() {
@@ -436,11 +471,16 @@ public class CoffeeStoreFrame extends JFrame {
         List<Customer> customers = service.listCustomers();
         customerTableModel.setRowCount(0);
         orderCustomerCombo.removeAllItems();
+        buyCustomerCombo.removeAllItems();
 
         for (Customer c : customers) {
             customerTableModel.addRow(new Object[]{c.getId(), c.getName(), c.getPhone(), c.getEmail()});
-            orderCustomerCombo.addItem(new CustomerOption(c.getId(), c.getName()));
+            CustomerOption option = new CustomerOption(c.getId(), c.getName(), c.getPhone(), c.getEmail());
+            orderCustomerCombo.addItem(option);
+            buyCustomerCombo.addItem(option);
         }
+
+        updateSelectedBuyCustomer();
     }
 
     private void refreshOrders() {
@@ -466,10 +506,36 @@ public class CoffeeStoreFrame extends JFrame {
         totalItemsLabel.setText(String.valueOf(report.totalItemsSold()));
         totalRevenueLabel.setText(String.format("$%.2f", report.totalRevenue()));
         avgOrderValueLabel.setText(String.format("$%.2f", report.averageOrderValue()));
+        ordersProgressBar.setValue(Math.min(report.totalOrders() * 10, 100));
+        ordersProgressBar.setString(report.totalOrders() + " orders");
+        itemsProgressBar.setValue(Math.min(report.totalItemsSold() * 5, 100));
+        itemsProgressBar.setString(report.totalItemsSold() + " items");
+        int revenueScore = report.totalRevenue() <= 0 ? 0 : Math.min((int) Math.round(report.totalRevenue()), 100);
+        revenueProgressBar.setValue(revenueScore);
+        revenueProgressBar.setString(String.format("$%.2f revenue", report.totalRevenue()));
+
+        paymentReportTableModel.setRowCount(0);
+        for (PaymentMethod method : PaymentMethod.values()) {
+            double revenue = report.revenueByPaymentMethod().getOrDefault(method, 0.0);
+            double share = report.totalRevenue() == 0 ? 0 : (revenue / report.totalRevenue()) * 100;
+            paymentReportTableModel.addRow(new Object[]{
+                    method.name(),
+                    String.format("$%.2f", revenue),
+                    String.format("%.1f%%", share)
+            });
+        }
+
+        topProductsTableModel.setRowCount(0);
+        for (ProductPerformance product : report.topProducts()) {
+            topProductsTableModel.addRow(new Object[]{product.productName(), product.quantitySold()});
+        }
     }
 
     private void handleAddProduct() {
         try {
+            if (!verifyOwnerAccess()) {
+                return;
+            }
             Product product = service.addProduct(
                     productNameField.getText(),
                     productCategoryField.getText(),
@@ -624,6 +690,10 @@ public class CoffeeStoreFrame extends JFrame {
             if (buyCart.isEmpty()) {
                 throw new IllegalArgumentException("Cart is empty");
             }
+            CustomerOption selectedCustomer = (CustomerOption) buyCustomerCombo.getSelectedItem();
+            if (selectedCustomer == null) {
+                throw new IllegalArgumentException("Only registered customers can checkout");
+            }
 
             PaymentMethod paymentMethod = (PaymentMethod) buyPaymentCombo.getSelectedItem();
             if (paymentMethod == null) {
@@ -631,9 +701,7 @@ public class CoffeeStoreFrame extends JFrame {
             }
 
             Order order = service.customerBuy(
-                    buyCustomerNameField.getText(),
-                    buyCustomerPhoneField.getText(),
-                    buyCustomerEmailField.getText(),
+                    selectedCustomer.id,
                     paymentMethod,
                     new LinkedHashMap<>(buyCart)
             );
@@ -752,10 +820,43 @@ public class CoffeeStoreFrame extends JFrame {
     }
 
     private void clearBuyCustomerFields() {
-        buyCustomerNameField.setText("");
-        buyCustomerPhoneField.setText("");
-        buyCustomerEmailField.setText("");
         buyQtyField.setText("");
+        if (buyCustomerCombo.getItemCount() > 0) {
+            buyCustomerCombo.setSelectedIndex(0);
+        }
+        updateSelectedBuyCustomer();
+    }
+
+    private void updateSelectedBuyCustomer() {
+        CustomerOption selectedCustomer = (CustomerOption) buyCustomerCombo.getSelectedItem();
+        if (selectedCustomer == null) {
+            buyCustomerPhoneLabel.setText("Phone: -");
+            buyCustomerEmailLabel.setText("Email: -");
+            return;
+        }
+        buyCustomerPhoneLabel.setText("Phone: " + selectedCustomer.phone);
+        buyCustomerEmailLabel.setText("Email: " + selectedCustomer.email);
+    }
+
+    private boolean verifyOwnerAccess() {
+        JPasswordField passwordField = new JPasswordField();
+        int option = JOptionPane.showConfirmDialog(
+                this,
+                passwordField,
+                "Enter owner PIN to add products",
+                JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE
+        );
+        if (option != JOptionPane.OK_OPTION) {
+            return false;
+        }
+
+        String submittedPin = new String(passwordField.getPassword());
+        if (!ownerPin.equals(submittedPin)) {
+            showError("Only the store owner can add products.");
+            return false;
+        }
+        return true;
     }
 
     private int parseInt(String value, String fieldName) {
@@ -785,10 +886,14 @@ public class CoffeeStoreFrame extends JFrame {
     private static class CustomerOption {
         private final int id;
         private final String name;
+        private final String phone;
+        private final String email;
 
-        private CustomerOption(int id, String name) {
+        private CustomerOption(int id, String name, String phone, String email) {
             this.id = id;
             this.name = name;
+            this.phone = phone;
+            this.email = email;
         }
 
         @Override
