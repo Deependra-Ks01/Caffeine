@@ -43,6 +43,18 @@ public class CoffeeStoreData implements Serializable {
         return nextOrderId++;
     }
 
+    public void setNextProductId(int nextProductId) {
+        this.nextProductId = nextProductId;
+    }
+
+    public void setNextCustomerId(int nextCustomerId) {
+        this.nextCustomerId = nextCustomerId;
+    }
+
+    public void setNextOrderId(int nextOrderId) {
+        this.nextOrderId = nextOrderId;
+    }
+
     public void reset() {
         products.clear();
         customers.clear();

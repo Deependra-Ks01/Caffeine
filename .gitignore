@@ -1,11 +1,15 @@
-target/
-out/
-data/
-.idea/
+/target/
+/data/
+
+# IntelliJ
+/.idea/
 *.iml
-*.class
-.classpath
-.project
-.settings/
-.vscode/
+
+# VS Code
+/.vscode/
+
+# macOS
 .DS_Store
+
+# Logs
+*.log

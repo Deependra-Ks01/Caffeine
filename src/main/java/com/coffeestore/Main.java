@@ -5,12 +5,14 @@ import com.coffeestore.storage.FileDatabase;
 import com.coffeestore.ui.CoffeeStoreFrame;
 
 import javax.swing.SwingUtilities;
-import java.nio.file.Path;
 
 public class Main {
     public static void main(String[] args) {
-        Path dbPath = Path.of("data", "coffee-store.db");
-        FileDatabase database = new FileDatabase(dbPath);
+        String mongoUri = System.getenv().getOrDefault("MONGODB_URI", "mongodb://localhost:27017");
+        String mongoDatabaseName = System.getenv().getOrDefault("MONGODB_DATABASE", "coffee_store");
+
+        FileDatabase database = new FileDatabase(mongoUri, mongoDatabaseName);
+        Runtime.getRuntime().addShutdownHook(new Thread(database::close));
         CoffeeStoreService service = new CoffeeStoreService(database);
 
         SwingUtilities.invokeLater(() -> {
